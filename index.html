@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chess Master</title>
+    <style>
+        :root {
+            --bg-color: #f4f4f9;
+            --board-light: #eeeed2;
+            --board-dark: #769656;
+            --highlight: rgba(255, 255, 0, 0.5);
+            --text-color: #333;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            min-height: 100dvh;
+            padding: 20px;
+        }
+
+        h1 {
+            margin-top: 0;
+            font-size: 1.5rem;
+        }
+
+        .controls {
+            margin-bottom: 20px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            justify-content: center;
+        }
+
+        select, button {
+            padding: 10px 15px;
+            font-size: 1rem;
+            border-radius: 8px;
+            border: 1px solid #ccc;
+            background: white;
+            cursor: pointer;
+            min-width: 44px;
+            min-height: 44px;
+        }
+
+        button {
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            font-weight: bold;
+        }
+
+        button:active {
+            background-color: #45a049;
+        }
+
+        .status {
+            margin-bottom: 10px;
+            font-weight: bold;
+            font-size: 1.1rem;
+        }
+
+        .board-container {
+            width: 100%;
+            max-width: 400px;
+            aspect-ratio: 1 / 1;
+            position: relative;
+            user-select: none;
+        }
+
+        .chess-board {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            width: 100%;
+            height: 100%;
+            border: 4px solid #333;
+        }
+
+        .square {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 2.5rem;
+            cursor: pointer;
+            position: relative;
+        }
+
+        .square.light { background-color: var(--board-light); }
+        .square.dark { background-color: var(--board-dark); }
+        .square.selected { background-color: var(--highlight); }
+
+        .piece {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 2;
+        }
+
+        @media (min-width: 768px) {
+            h1 { font-size: 2rem; }
+            .board-container { max-width: 500px; }
+            .square { font-size: 3rem; }
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Chess Master</h1>
+
+    <div class="controls">
+        <select id="modeSelect">
+            <option value="pvp">2 Players</option>
+            <option value="easy">Easy AI</option>
+            <option value="hard">Hard AI</option>
+        </select>
+        <button onclick="resetGame()">New Game</button>
+    </div>
+
+    <div class="status" id="status">White's Turn</div>
+
+    <div class="board-container">
+        <div id="board" class="chess-board"></div>
+    </div>
+
+    <script>
+        const boardElement = document.getElementById('board');
+        const statusElement = document.getElementById('status');
+        const modeSelect = document.getElementById('modeSelect');
+
+        let board = [];
+        let selectedSquare = null;
+        let turn = 'w'; // 'w' for white, 'b' for black
+        let gameOver = false;
+
+        const pieces = {
+            'r': '♜', 'n': '♞', 'b': '♝', 'q': '♛', 'k': '♚', 'p': '♟',
+            'R': '♖', 'N': '♘', 'B': '♗', 'Q': '♕', 'K': '♔', 'P': '♙'
+        };
+
+        function initBoard() {
+            const layout = [
+                ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'],
+                ['p', 'p', 'p', 'p', 'p', 'p', 'p', 'p'],
+                Array(8).fill(null),
+                Array(8).fill(null),
+                Array(8).fill(null),
+                Array(8).fill(null),
+                ['P', 'P', 'P', 'P', 'P', 'P', 'P', 'P'],
+                ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R']
+            ];
+            board = layout.map(row => [...row]);
+            renderBoard();
+        }
+
+        function renderBoard() {
+            boardElement.innerHTML = '';
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    const square = document.createElement('div');
+                    square.className = `square ${(r + c) % 2 === 0 ? 'light' : 'dark'}`;
+                    square.dataset.row = r;
+                    square.dataset.col = c;
+                    
+                    if (selectedSquare && selectedSquare.r === r && selectedSquare.c === c) {
+                        square.classList.add('selected');
+                    }
+
+                    const piece = board[r][c];
+                    if (piece) {
+                        const pieceDiv = document.createElement('div');
+                        pieceDiv.className = 'piece';
+                        pieceDiv.textContent = pieces[piece];
+                        square.appendChild(pieceDiv);
+                    }
+
+                    square.onclick = () => handleSquareClick(r, c);
+                    boardElement.appendChild(square);
+                }
+            }
+        }
+
+        function handleSquareClick(r, c) {
+            if (gameOver) return;
+            if (modeSelect.value !== 'pvp' && turn === 'b') return;
+
+            const piece = board[r][c];
+
+            if (selectedSquare) {
+                if (isValidMove(selectedSquare.r, selectedSquare.c, r, c)) {
+                    makeMove(selectedSquare.r, selectedSquare.c, r, c);
+                    selectedSquare = null;
+                    if (!gameOver && modeSelect.value !== 'pvp' && turn === 'b') {
+                        setTimeout(aiMove, 500);
+                    }
+                } else {
+                    // Change selection if clicking another of own pieces
+                    if (piece && isOwnPiece(piece)) {
+                        selectedSquare = { r, c };
+                    } else {
+                        selectedSquare = null;
+                    }
+                }
+            } else if (piece && isOwnPiece(piece)) {
+                selectedSquare = { r, c };
+            }
+            renderBoard();
+        }
+
+        function isOwnPiece(piece) {
+            return turn === 'w' ? piece === piece.toUpperCase() : piece === piece.toLowerCase();
+        }
+
+        function isValidMove(sr, sc, tr, tc) {
+            const piece = board[sr][sc];
+            const target = board[tr][tc];
+
+            // Basic capture rule: can't take your own piece
+            if (target && isOwnPiece(target)) return false;
+
+            // Simplified move logic for demonstration (Logic only checks movement types)
+            // Real chess logic would include path checking, checkmate, castling, etc.
+            const dr = Math.abs(tr - sr);
+            const dc = Math.abs(tc - sc);
+
+            switch(piece.toLowerCase()) {
+                case 'p':
+                    const dir = piece === 'P' ? -1 : 1;
+                    if (sc === tc && !target) {
+                        if (tr - sr === dir) return true;
+                        if ((sr === 6 || sr === 1) && tr - sr === 2 * dir && !board[sr + dir][sc]) return true;
+                    }
+                    if (dc === 1 && tr - sr === dir && target) return true;
+                    return false;
+                case 'r': return sr === tr || sc === tc;
+                case 'n': return (dr === 2 && dc === 1) || (dr === 1 && dc === 2);
+                case 'b': return dr === dc;
+                case 'q': return sr === tr || sc === tc || dr === dc;
+                case 'k': return dr <= 1 && dc <= 1;
+            }
+            return false;
+        }
+
+        function makeMove(sr, sc, tr, tc) {
+            board[tr][tc] = board[sr][sc];
+            board[sr][sc] = null;
+            turn = turn === 'w' ? 'b' : 'w';
+            statusElement.textContent = turn === 'w' ? "White's Turn" : "Black's Turn";
+            renderBoard();
+            
+            // Check for simple "Game Over" (King capture - simplified)
+            let whiteKing = false, blackKing = false;
+            board.flat().forEach(p => {
+                if (p === 'K') whiteKing = true;
+                if (p === 'k') blackKing = true;
+            });
+
+            if (!whiteKing || !blackKing) {
+                gameOver = true;
+                statusElement.textContent = !whiteKing ? "Black Wins!" : "White Wins!";
+            }
+        }
+
+        function aiMove() {
+            const moves = [];
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    if (board[r][c] && board[r][c] === board[r][c].toLowerCase()) {
+                        for (let tr = 0; tr < 8; tr++) {
+                            for (let tc = 0; tc < 8; tc++) {
+                                if (isValidMove(r, c, tr, tc)) {
+                                    moves.push({ sr: r, sc: c, tr: tr, tc: tc, score: rateMove(r, c, tr, tc) });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (moves.length > 0) {
+                let chosen;
+                if (modeSelect.value === 'easy') {
+                    chosen = moves[Math.floor(Math.random() * moves.length)];
+                } else {
+                    // Hard level: pick best scoring move
+                    moves.sort((a, b) => b.score - a.score);
+                    chosen = moves[0];
+                }
+                makeMove(chosen.sr, chosen.sc, chosen.tr, chosen.tc);
+            }
+        }
+
+        function rateMove(sr, sc, tr, tc) {
+            const target = board[tr][tc];
+            if (!target) return 0;
+            const values = { 'p': 10, 'n': 30, 'b': 30, 'r': 50, 'q': 90, 'k': 900 };
+            return values[target.toLowerCase()] || 0;
+        }
+
+        function resetGame() {
+            gameOver = false;
+            turn = 'w';
+            selectedSquare = null;
+            statusElement.textContent = "White's Turn";
+            initBoard();
+        }
+
+        initBoard();
+    </script>
+</body>
+</html>
